@@ -22,6 +22,8 @@ from app.notifications import router as notifications_router, ensure_notificatio
 
 from app.database import SessionLocal
 from app.models import InfrastructureAsset
+from app.monitoring import monitor_requests
+from app.monitoring import router as monitoring_router
 
 app = FastAPI(
     title="InfraScan API",
@@ -48,6 +50,8 @@ app.include_router(
     upload_router,
     dependencies=[Depends(current_user)]
 )
+app.middleware("http")(monitor_requests)
+app.include_router(monitoring_router)
 
 app.include_router(
     quality_router,
