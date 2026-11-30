@@ -1,0 +1,87 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Node and frontend
+node_modules/
+dist/
+npm-debug.log*
+
+# Environment variables and credentials
+.env
+.env.*
+!.env.example
+*.env
+infra.env
+*.pem
+*.key
+
+# Editor settings
+.vscode/
+.idea/
+
+# Training datasets
+datasets/
+crack_type_dataset/
+ml/
+
+# Training model artifacts
+*.pt
+*.pth
+*.h5
+*.keras
+*.ckpt
+
+# Exclude models except required deployment files
+/models/*
+!/models/best.onnx
+!/models/best_crack_type_model.onnx
+!/models/best_unet.onnx
+!/models/rdd2022_multiclass.onnx
+!/models/efficientnetv2/
+/models/efficientnetv2/*
+!/models/efficientnetv2/infrascan_efficientnetv2_best.onnx
+!/models/efficientnetv2/infrascan_efficientnetv2_metadata.json
+!/models/README.md
+!/models/.gitkeep
+
+# Private inspection data
+docker_data/
+inspection_images/
+inference_test_images/
+interference_test_images/
+
+# Database backups
+*.dump
+*.sql
+*.sqlite
+*.sqlite3
+*.db
+database_optimization_backup/
+
+# Archives
+*.zip
+*.rar
+*.tar
+*.gz
+*.7z
+
+# Testing and optimization artifacts
+benchmark_results/
+e2e_results/
+optimization_backup/
+optimized_version/
+slider_backup/
+infrascan_pytest_tests/
+infrascan_test_extract/
+InfraScan_Isolated_API_Tests/
+
+# Logs
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
