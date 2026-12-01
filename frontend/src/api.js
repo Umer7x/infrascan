@@ -30,7 +30,7 @@ async function request(path, options = {}) {
     ...options.headers,
   };
 
-  // JSON content type for requests with a JSON body
+  // JSON content type
   if (options.body && !(options.body instanceof FormData)) {
     headers["Content-Type"] = "application/json";
   }
@@ -103,7 +103,9 @@ export const authAPI = {
     });
 
     if (!data.access_token) {
-      throw new Error("Login succeeded but no token was returned.");
+      throw new Error(
+        "Login succeeded but no token was returned."
+      );
     }
 
     saveToken(data.access_token);
@@ -165,4 +167,23 @@ export const imageAPI = {
       body: formData,
     });
   },
+};
+
+// ===============================
+// ADMINISTRATOR AND ROLE MANAGEMENT API
+// ===============================
+
+export const adminAPI = {
+  // Get all registered users
+  users: () => request("/api/admin/users"),
+
+  // Get all five available roles
+  roles: () => request("/api/admin/roles"),
+
+  // Assign or update a user's role
+  updateRole: (id, role) =>
+    request(`/api/admin/users/${id}/role`, {
+      method: "PATCH",
+      body: JSON.stringify({ role }),
+    }),
 };

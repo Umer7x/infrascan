@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, joinedload, load_only
 from sqlalchemy import func, case, cast
 from sqlalchemy.dialects.postgresql import JSONB
 
-from app.auth import current_user
+from app.auth import current_user, require_roles
 from app.database import SessionLocal
 from app.models import Inspection, InfrastructureAsset, User
 from app.calibration_service import calibrate_crack_geometry
@@ -45,6 +45,14 @@ class InspectionCreate(BaseModel):
     yolo_results: dict | None = None
 
 
+def inspection_read_scope(user):
+    return Inspection.user_id == user.id if user.role == "inspector" else Inspection.id.is_not(None)
+
+
+def inspection_write_scope(user):
+    return Inspection.id.is_not(None) if user.role in ("admin", "civil_engineer") else Inspection.user_id == user.id
+
+
 def serialize_inspection(inspection):
     return {
         "id": inspection.id,
@@ -66,7 +74,7 @@ def serialize_inspection(inspection):
 @router.post("", status_code=201)
 def create_inspection(
     data: InspectionCreate,
-    user: User = Depends(current_user),
+    user: User = Depends(require_roles("admin", "inspector")),
     db: Session = Depends(get_db)
 ):
     import base64
@@ -152,7 +160,7 @@ else_=data,
                          compact.label("yolo_results"), Inspection.created_at,
                          Inspection.image_path)
                 .join(InfrastructureAsset, Inspection.asset_id == InfrastructureAsset.id)
-                .filter(Inspection.user_id == user.id)
+                .filter(inspection_read_scope(user))
                 .order_by(Inspection.created_at.desc(), Inspection.id.desc()).all())
         return [{"id": r.id, "asset_id": r.asset_id, "asset": r.asset,
                  "image_filename": r.image_filename, "notes": r.notes,
@@ -163,7 +171,7 @@ else_=data,
                 for r in rows]
     inspections = (
         db.query(Inspection).options(joinedload(Inspection.asset))
-        .filter(Inspection.user_id == user.id)
+        .filter(inspection_read_scope(user))
         .order_by(Inspection.created_at.desc(), Inspection.id.desc())
         .all()
     )
@@ -181,7 +189,7 @@ def get_inspection(
         db.query(Inspection)
         .filter(
             Inspection.id == inspection_id,
-            Inspection.user_id == user.id
+            inspection_read_scope(user)
         )
         .first()
     )
@@ -202,7 +210,7 @@ def get_inspection_image(
         db.query(Inspection).options(load_only(Inspection.id, Inspection.image_path))
         .filter(
             Inspection.id == inspection_id,
-            Inspection.user_id == user.id
+            inspection_read_scope(user)
         )
         .first()
     )
@@ -236,14 +244,14 @@ class InspectionCalibrationUpdate(BaseModel):
 def update_inspection_calibration(
     inspection_id: int,
     data: InspectionCalibrationUpdate,
-    user: User = Depends(current_user),
+    user: User = Depends(require_roles("admin", "inspector", "civil_engineer")),
     db: Session = Depends(get_db),
 ):
     inspection = (
         db.query(Inspection)
         .filter(
             Inspection.id == inspection_id,
-            Inspection.user_id == user.id,
+            inspection_write_scope(user),
         )
         .first()
     )
@@ -340,12 +348,12 @@ def _decode_xai_image(data_url: str, allowed_types: dict[str, str]) -> tuple[byt
 def update_inspection_xai(
     inspection_id: int,
     data: InspectionXAIUpdate,
-    user: User = Depends(current_user),
+    user: User = Depends(require_roles("admin", "inspector", "civil_engineer")),
     db: Session = Depends(get_db),
 ):
     inspection = (
         db.query(Inspection)
-        .filter(Inspection.id == inspection_id, Inspection.user_id == user.id)
+        .filter(Inspection.id == inspection_id, inspection_write_scope(user))
         .first()
     )
     if inspection is None:
@@ -413,7 +421,7 @@ def get_inspection_xai_image(
 ):
     inspection = (
         db.query(Inspection)
-        .filter(Inspection.id == inspection_id, Inspection.user_id == user.id)
+        .filter(Inspection.id == inspection_id, inspection_read_scope(user))
         .first()
     )
     if inspection is None:

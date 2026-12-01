@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import select
 from app.auth import current_user
+from app.inspection_history import inspection_read_scope
 from app.severity_service import severity_level_for_score
 from app.database import SessionLocal, engine
 from app.models import Base, Notification, Inspection, InfrastructureAsset, User
@@ -30,13 +31,14 @@ def serialize(item):
             "created_at": item.created_at.isoformat() if item.created_at else None}
 
 
-def sync_notifications(db, user_id):
+def sync_notifications(db, user):
+    user_id = user.id
     existing = {key for (key,) in db.query(Notification.event_key).filter(Notification.user_id == user_id).all()}
     inspections = (db.query(Inspection.id, Inspection.asset_id,
                             InfrastructureAsset.name.label("asset_name"),
                             Inspection.yolo_results["severity"].label("severity"))
                    .outerjoin(InfrastructureAsset, Inspection.asset_id == InfrastructureAsset.id)
-                   .filter(Inspection.user_id == user_id).order_by(Inspection.id).all())
+                   .filter(inspection_read_scope(user)).order_by(Inspection.id).all())
     latest = {}
     pending = []
 
@@ -91,7 +93,7 @@ def sync_notifications(db, user_id):
 
 @router.get("")
 def list_notifications(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    sync_notifications(db, user.id)
+    sync_notifications(db, user)
     rows = (db.query(Notification).filter(Notification.user_id == user.id)
             .order_by(Notification.created_at.desc(), Notification.id.desc()).limit(200).all())
     return {"unread_count": sum(not row.is_read for row in rows),

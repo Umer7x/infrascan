@@ -2,6 +2,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session, joinedload
 from app.auth import current_user
+from app.inspection_history import inspection_read_scope
 from app.database import SessionLocal
 from app.models import Inspection, User
 from io import BytesIO, StringIO
@@ -22,7 +23,7 @@ def get_db():
 @router.get("/inspections/{inspection_id}")
 def inspection_report(inspection_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     record = (db.query(Inspection).options(joinedload(Inspection.asset))
-              .filter(Inspection.id == inspection_id, Inspection.user_id == user.id).first())
+              .filter(Inspection.id == inspection_id, inspection_read_scope(user)).first())
     if record is None:
         raise HTTPException(status_code=404, detail="Inspection not found")
     asset = record.asset
@@ -61,7 +62,7 @@ def inspection_report(inspection_id: int, user: User = Depends(current_user), db
 # All export endpoints use the same ownership check and saved report fields.
 def _owned_report(inspection_id: int, user: User, db: Session):
     record = (db.query(Inspection).options(joinedload(Inspection.asset))
-              .filter(Inspection.id == inspection_id, Inspection.user_id == user.id).first())
+              .filter(Inspection.id == inspection_id, inspection_read_scope(user)).first())
     if record is None:
         raise HTTPException(status_code=404, detail="Inspection not found")
     return record, inspection_report(inspection_id, user, db)

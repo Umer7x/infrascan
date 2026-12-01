@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { assetAPI, authAPI, getToken, clearToken, imageAPI } from "./api";
+import { assetAPI, authAPI, adminAPI, getToken, clearToken, imageAPI } from "./api";
 import "./styles.css";
 
 const API_BASE = import.meta.env.VITE_API_URL ?? "";
@@ -306,7 +306,7 @@ function InspectionDashboard({ assets, history, assetLoading, assetError, histor
   return <>
     <p className="eyebrow">INSPECTION OVERVIEW</p>
     <div className="heading"><div><h1>Infrastructure Inspection Dashboard</h1><p>Overview of saved inspections, model outputs and assets.</p></div>
-      <div className="dashboard-actions"><button type="button" onClick={exportDashboard} disabled={assetLoading || historyBusy || Boolean(assetError) || Boolean(historyError)}>Export Asset Summary CSV</button><button type="button" className="primary" onClick={onNewInspection}>+ New Inspection</button></div></div>
+      <div className="dashboard-actions"><button type="button" onClick={exportDashboard} disabled={assetLoading || historyBusy || Boolean(assetError) || Boolean(historyError)}>Export Asset Summary CSV</button>{onNewInspection && <button type="button" className="primary" onClick={onNewInspection}>+ New Inspection</button>}</div></div>
     <div className="notice">Dashboard statistics summarize stored AI predictions and inspection records. Repeated images may be counted more than once; predictions and priority bands are not verified physical damage or structural safety ratings.</div>
     {(assetLoading || historyBusy) && <p>Loading dashboard data...</p>}
     {assetError && <p role="alert" style={{color:"#b42318"}}>Assets could not be loaded: {assetError}</p>}
@@ -346,7 +346,7 @@ function InspectionDashboard({ assets, history, assetLoading, assetError, histor
         <td>{latest ? `#${latest.id} · ${latest.date}` : "Not inspected"}</td>
         <td><span className="dashboard-priority">{band}</span></td>
         <td>{numeric(latest?.segmentation?.crack_percentage) === null ? "Not available" : `${numeric(latest.segmentation.crack_percentage).toFixed(2)}%`}</td>
-        <td>{latest ? <button type="button" onClick={() => onOpen(latest)}>View Results</button> : <button type="button" onClick={onNewInspection}>New Inspection</button>}</td>
+        <td>{latest ? <button type="button" onClick={() => onOpen(latest)}>View Results</button> : onNewInspection ? <button type="button" onClick={onNewInspection}>New Inspection</button> : "Not inspected"}</td>
       </tr>)}</tbody></table></div>
       {!selectedAssets.length && <p>No infrastructure assets match the selected filter.</p>}
     </section>
@@ -793,10 +793,36 @@ function NotificationCenter({ data, busy, error, onRefresh, onRead, onReadAll, o
   </section>;
 }
 
+const ROLE_LABELS = {admin:"Administrator", inspector:"Infrastructure Inspector", civil_engineer:"Civil Engineer", maintenance_engineer:"Maintenance Engineer", infrastructure_manager:"Infrastructure Manager"};
+function UserManagement({user}) {
+  const [users,setUsers] = useState([]);
+  const [roles,setRoles] = useState([]);
+  const [error,setError] = useState("");
+  const [busy,setBusy] = useState(false);
+  const [message,setMessage] = useState("");
+  async function load() {
+    setBusy(true); setError("");
+    try { const [u,r] = await Promise.all([adminAPI.users(),adminAPI.roles()]); setUsers(u); setRoles(r); }
+    catch(e) {setError(e.message);} finally {setBusy(false);}
+  }
+  useEffect(()=>{load();},[]);
+  async function change(id,role) {
+    if(!window.confirm("Assign this role to the selected user?")) return;
+    setBusy(true); setError(""); setMessage("");
+    try {const updated=await adminAPI.updateRole(id,role); setUsers(old=>old.map(u=>u.id===id?updated:u)); setMessage("Role updated successfully.");}
+    catch(e){setError(e.message);} finally{setBusy(false);}
+  }
+  return <><div className="heading"><div><h1>User Management</h1><p>Assign authorized roles to registered users.</p></div><button onClick={load} disabled={busy}>Refresh</button></div>
+  {error && <p role="alert">{error}</p>}{message && <p>{message}</p>}
+  <div className="card table-scroll"><table><thead><tr><th>ID</th><th>Name</th><th>Email</th><th>Role</th></tr></thead><tbody>{users.map(u=><tr key={u.id}><td>{u.id}</td><td>{u.name}</td><td>{u.email}</td><td><select aria-label={`Role for ${u.name}`} value={u.role} disabled={busy || u.id===user.id} onChange={e=>change(u.id,e.target.value)}>{roles.map(r=><option key={r.value} value={r.value}>{r.label}</option>)}</select></td></tr>)}</tbody></table></div></>;
+}
+
 export default function App() {
   const [page, setPage] = useState("login");
   const [register, setRegister] = useState(false);
   const [user, setUser] = useState(null);
+  const canWrite = ["admin", "inspector"].includes(user?.role);
+  const canReview = canWrite || user?.role === "civil_engineer";
   const [authChecking, setAuthChecking] = useState(Boolean(getToken()));
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState("");
@@ -867,7 +893,7 @@ export default function App() {
     if (!getToken()) return;
     authAPI.getMe()
       .then(profile => {
-        if (active) { setUser(profile); setPage("assets"); }
+        if (active) { setUser(profile); setPage(profile.role === "maintenance_engineer" ? "maintenance" : profile.role === "civil_engineer" ? "history" : profile.role === "inspector" ? "assets" : "dashboard"); }
       })
       .catch(() => { if (active) clearToken(); })
       .finally(() => { if (active) setAuthChecking(false); });
@@ -1004,6 +1030,7 @@ export default function App() {
   }
 
   async function addAsset() {
+    if (!canWrite) return;
     const name = prompt("Enter asset name:");
     if (!name?.trim()) return;
     const type = prompt("Type: Road, Bridge or Building", "Road");
@@ -1027,6 +1054,7 @@ export default function App() {
   }
 
   async function editAsset(asset) {
+    if (!canWrite) return;
     const name = prompt("Edit asset name:", asset.name);
     if (!name?.trim()) return;
     try {
@@ -1044,6 +1072,7 @@ export default function App() {
   }
 
   async function deleteAsset(id) {
+    if (!canWrite) return;
     if (!window.confirm("Delete this asset?")) return;
     try {
       await assetAPI.delete(id);
@@ -1077,6 +1106,7 @@ export default function App() {
   }
 
   async function classifyEfficientNetV2() {
+    if (!canReview) return;
     if (!efficientFile || efficientBusy) return;
     setEfficientBusy(true);
     setEfficientError("");
@@ -1120,6 +1150,7 @@ export default function App() {
   }
 
   async function generateXaiHeatmap() {
+    if (!canReview) return;
     if (!efficientFile || !efficientPrediction || xaiBusy) return;
     setXaiBusy(true);
     setXaiError("");
@@ -1178,6 +1209,7 @@ export default function App() {
   }
 
   async function calculateCalibration() {
+    if (!canReview) return;
     if (!result?.segmentation?.geometry || calibrationBusy) return;
     const mm = Number(referenceMm);
     const pixels = Number(referencePixels);
@@ -1221,6 +1253,7 @@ export default function App() {
   }
 
   async function analyze() {
+    if (!canWrite) return;
     if (!selectedAsset || !selectedFile || !image) {
       alert("Select an asset and upload an image.");
       return;
@@ -1389,6 +1422,7 @@ const multiclassResponse = await fetch(
   }
 
   function newInspection() {
+    if (!canWrite) return;
     setEfficientFile(null);
     setEfficientPrediction(null);
     setEfficientPreview("");
@@ -1487,7 +1521,7 @@ const multiclassResponse = await fetch(
       const profile = await authAPI.getMe();
       setUser(profile);
       setPassword("");
-      setPage("assets");
+      setPage(profile.role === "maintenance_engineer" ? "maintenance" : profile.role === "civil_engineer" ? "history" : profile.role === "inspector" ? "assets" : "dashboard");
     } catch (error) {
       setAuthError(error.message || "Authentication failed.");
     } finally {
@@ -1504,7 +1538,7 @@ const multiclassResponse = await fetch(
         <p>WORKSPACE</p>
         <button onClick={() => setPage("dashboard")}>▦ Dashboard</button>
         <button onClick={() => setPage("assets")}>▤ Infrastructure Assets</button>
-        <button onClick={newInspection}>▣ New Inspection</button>
+        {canWrite && <button onClick={newInspection}>▣ New Inspection</button>}
         <button onClick={() => setPage("map")}>⌖ Damage Map</button>
         <button onClick={() => setPage("history")}>◷ Inspection History</button>
         <button onClick={() => setPage("comparison")}>⇄ Historical Comparison</button>
@@ -1512,18 +1546,20 @@ const multiclassResponse = await fetch(
         <button onClick={() => setPage("analytics")}>▥ Damage Analytics</button>
         <button onClick={() => { setPage("notifications"); refreshNotifications(); }}>🔔 Notifications {notificationData.unread_count > 0 ? `(${notificationData.unread_count})` : ""}</button>
         <button onClick={() => setPage("reports")}>▤ Inspection Reports</button>
+        {user?.role === "admin" && <button onClick={() => setPage("users")}>♙ User Management</button>}
         <div className="sidebar-bottom">
-          <p>{user?.name} ({user?.role})</p>
+          <p>{user?.name} ({ROLE_LABELS[user?.role] || user?.role})</p>
           <small>Assets and AI analysis use FastAPI; inspection history is saved in PostgreSQL.</small>
           <button onClick={logout}>Logout</button>
         </div>
       </aside>
 
       <main className="content">
+        {page === "users" && user?.role === "admin" && <UserManagement user={user} />}
         {page === "dashboard" && <InspectionDashboard
           assets={assets} history={history} assetLoading={assetLoading} assetError={assetError}
           historyBusy={historyBusy} historyError={historyError} onOpen={viewInspection}
-          onAssets={() => setPage("assets")} onNewInspection={newInspection} />}
+          onAssets={() => setPage("assets")} onNewInspection={canWrite ? newInspection : null} />}
 
         {page === "analytics" && <DamageAnalytics assets={assets} history={history} historyBusy={historyBusy} historyError={historyError} onOpen={viewInspection} />}
 
@@ -1541,7 +1577,7 @@ const multiclassResponse = await fetch(
               <h1>Infrastructure Assets</h1>
               <p>Monitor and organize infrastructure assets.</p>
             </div>
-            <button className="primary" onClick={addAsset}>+ Add New Asset</button>
+            {canWrite && <button className="primary" onClick={addAsset}>+ Add New Asset</button>}
           </div>
 
           <div className="notice">
@@ -1580,8 +1616,8 @@ const multiclassResponse = await fetch(
                       <td>{a.location}</td>
                       <td><span className="status">{a.condition}</span></td>
                       <td>
-                        <button onClick={() => editAsset(a)}>Edit</button>
-                        <button onClick={() => deleteAsset(a.id)}>Delete</button>
+                        {canWrite && <button onClick={() => editAsset(a)}>Edit</button>}
+                        {canWrite && <button onClick={() => deleteAsset(a.id)}>Delete</button>}
                       </td>
                     </tr>
                   ))}
@@ -1891,6 +1927,7 @@ const multiclassResponse = await fetch(
             <input
               type="file"
               accept="image/jpeg,image/png,image/webp"
+              disabled={!canReview}
               onChange={(e) => {
                 const file = e.target.files?.[0] || null;
                 if (file && (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 10 * 1024 * 1024)) {
@@ -1912,7 +1949,7 @@ const multiclassResponse = await fetch(
               }}
             />
             <button className="primary" type="button" onClick={classifyEfficientNetV2}
-              disabled={!efficientFile || efficientBusy}>
+              disabled={!canReview || !efficientFile || efficientBusy}>
               {efficientBusy ? "Classifying..." : "Classify Cropped Crack"}
             </button>
             {efficientError && <p role="alert" style={{ color: "#b42318" }}>{efficientError}</p>}
@@ -1937,7 +1974,7 @@ const multiclassResponse = await fetch(
             {efficientPrediction && (
               <div style={{ marginTop: 18 }}>
                 <button type="button" className="primary" onClick={generateXaiHeatmap}
-                  disabled={!efficientFile || xaiBusy || efficientBusy}>
+                  disabled={!canReview || !efficientFile || xaiBusy || efficientBusy}>
                   {xaiBusy ? "Generating XAI Heatmap..." : "Generate XAI Heatmap"}
                 </button>
                 {xaiError && <p role="alert" style={{ color: "#b42318" }}>{xaiError}</p>}
@@ -2037,7 +2074,7 @@ const multiclassResponse = await fetch(
                       </div>
                     </div>
                     <button type="button" className="primary" onClick={calculateCalibration}
-                      disabled={calibrationBusy}>
+                      disabled={!canReview || calibrationBusy}>
                       {calibrationBusy ? "Calculating..." : "Calculate Physical Measurements"}
                     </button>
                     {calibrationError && <p role="alert" style={{ color: "#b42318" }}>{calibrationError}</p>}
@@ -2081,7 +2118,7 @@ const multiclassResponse = await fetch(
               "Schedule a qualified field inspection and capture close-range images before selecting any repair method."}</p>
             <p>AI predictions are preliminary and require professional review before maintenance decisions.</p>
             <button onClick={() => window.print()}>Print Report</button>
-            <button className="primary" onClick={newInspection}>New Inspection</button>
+            {canWrite && <button className="primary" onClick={newInspection}>New Inspection</button>}
           </div>
         </>}
 
